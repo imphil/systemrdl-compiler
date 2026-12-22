@@ -183,7 +183,7 @@ class RDLImporter:
             comp_inst.array_stride = array_stride
         return comp_inst
 
-    def instantiate_reg(self, comp_def: comp.Reg, inst_name: str, addr_offset: int, array_dimensions: Optional[List[int]] = None, array_stride: Optional[int] = None, src_ref: Optional[SourceRefBase] = None) -> comp.Reg:
+    def instantiate_reg(self, comp_def: comp.Reg, inst_name: str, addr_offset: int, array_dimensions: Optional[List[int]] = None, array_stride: Optional[int] = None, src_ref: Optional[SourceRefBase] = None, alias_primary: Optional[comp.Reg] = None) -> comp.Reg:
         """
         Parameters
         ----------
@@ -193,6 +193,15 @@ class RDLImporter:
         array_dimensions: int
         array_stride: int
         src_ref: :class:`~SourceRefBase`
+        alias_primary: :class:`comp.Reg`
+            If set, the register is instantiated as an alias of this primary
+            register instance, equivalent to
+            ``alias primary_inst reg_type inst_name`` in SystemRDL (10.5).
+            The primary register shall be added to the same parent before the
+            alias. Fields of the alias shall follow the rules of 10.5.1, which
+            are checked during elaboration.
+
+            .. versionadded:: 1.34
 
         Returns
         -------
@@ -200,7 +209,13 @@ class RDLImporter:
             Component instance
         """
         assert isinstance(comp_def, comp.Reg)
-        return self._instantiate_addressable(comp_def, inst_name, addr_offset, array_dimensions, array_stride, src_ref)
+        comp_inst = self._instantiate_addressable(comp_def, inst_name, addr_offset, array_dimensions, array_stride, src_ref)
+        if alias_primary is not None:
+            if not isinstance(alias_primary, comp.Reg) or not alias_primary.is_instance:
+                raise TypeError("Alias primary must be a register instance")
+            comp_inst.is_alias = True
+            comp_inst.alias_primary_inst = alias_primary
+        return comp_inst
 
     def instantiate_regfile(self, comp_def: comp.Regfile, inst_name: str, addr_offset: int, array_dimensions: Optional[List[int]] = None, array_stride: Optional[int] = None, src_ref: Optional[SourceRefBase] = None) -> comp.Regfile:
         """
@@ -284,6 +299,14 @@ class RDLImporter:
 
         if not child.is_instance:
             raise ValueError("Child must be an instance if adding to a parent")
+
+        if isinstance(child, comp.Reg) and child.is_alias:
+            # Like in SystemRDL source, the primary register is referenced by
+            # name in the same scope as the alias.
+            if not any(c is child.alias_primary_inst for c in parent.children):
+                raise ValueError(
+                    f"Primary register of alias '{child.inst_name}' must be added to the same parent first"
+                )
 
         parent.children.append(child)
 
