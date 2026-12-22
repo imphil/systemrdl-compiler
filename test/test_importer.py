@@ -1,7 +1,7 @@
 import unittest
 import os
 
-from systemrdl import RDLCompiler, RDLCompileError, FieldNode, AddressableNode, RegNode
+from systemrdl import RDLCompiler, RDLCompileError, FieldNode, AddressableNode, RegNode, rdltypes
 from systemrdl.importer import RDLImporter
 
 from unittest_utils import TestPrinter
@@ -175,6 +175,63 @@ class MixedBitOrderImporter(RDLImporter):
         self.add_child(top, reg)
 
 #-------------------------------------------------------------------------------
+class AliasImporter(RDLImporter):
+    """
+    Builds the same design as rdl_src/importer_alias.rdl
+    """
+    def make_reg(self, type_name, fields, **props):
+        reg_t = self.create_reg_definition(type_name)
+        for name, low, width in fields:
+            fld_t = self.create_field_definition()
+            self.assign_property(fld_t, "hw", rdltypes.AccessType.r)
+            for prop, value in props.items():
+                self.assign_property(fld_t, prop, value)
+            fld = self.instantiate_field(fld_t, name, low, width)
+            self.assign_property(fld, "reset", 0)
+            self.add_child(reg_t, fld)
+        return reg_t
+
+    def import_file(self, path: str) -> None:
+        super().import_file(path)
+
+        top = self.create_addrmap_definition("importer_alias")
+        self.register_root_component(top)
+
+        both = [("a", 0, 8), ("b", 8, 8)]
+        primary = self.instantiate_reg(
+            self.make_reg("primary_t", both, sw=rdltypes.AccessType.rw),
+            "primary", 0x0
+        )
+        self.add_child(top, primary)
+        alias_set = self.instantiate_reg(
+            self.make_reg("set_t", both, sw=rdltypes.AccessType.w, onwrite=rdltypes.OnWriteType.woset),
+            "alias_set", 0x8, alias_primary=primary
+        )
+        self.add_child(top, alias_set)
+        alias_clear = self.instantiate_reg(
+            self.make_reg("clear_t", [("a", 0, 8)], sw=rdltypes.AccessType.w, onwrite=rdltypes.OnWriteType.woclr),
+            "alias_clear", 0x10, alias_primary=primary
+        )
+        self.add_child(top, alias_clear)
+
+
+class AliasWrongParentImporter(RDLImporter):
+    def import_file(self, path: str) -> None:
+        super().import_file(path)
+
+        top = self.create_addrmap_definition("top")
+        self.register_root_component(top)
+        def make_reg():
+            reg_t = self.create_reg_definition()
+            self.add_child(reg_t, self.instantiate_field(self.create_field_definition(), "f", 0, 8))
+            return reg_t
+
+        primary = self.instantiate_reg(make_reg(), "primary", 0x0)
+        alias = self.instantiate_reg(make_reg(), "alias_reg", 0x4, alias_primary=primary)
+        # Primary has not been added to top
+        self.add_child(top, alias)
+
+#-------------------------------------------------------------------------------
 
 class TestImporter(unittest.TestCase):
     def test_importer(self):
@@ -306,3 +363,37 @@ class TestImporter(unittest.TestCase):
             "Both the [low:high] (field 'f_msb0') and [high:low] (field 'f_lsb0')" in r.getMessage()
             for r in cm.records
         ))
+
+    def test_importer_alias_regs(self):
+        def summarize(root):
+            nodes = []
+            for reg in root.top.registers():
+                assert isinstance(reg, RegNode)
+                primary = reg.alias_primary.inst_name if reg.is_alias else None
+                aliases = [a.inst_name for a in reg.aliases()]
+                fields = [
+                    (f.inst_name, f.low, f.high, f.get_property("sw"),
+                     f.get_property("onwrite"), f.get_property("hw"))
+                    for f in reg.fields()
+                ]
+                nodes.append((reg.inst_name, reg.absolute_address, primary, aliases, fields))
+            return nodes
+
+        this_dir = os.path.dirname(os.path.realpath(__file__))
+        rdlc = RDLCompiler()
+        rdlc.compile_file(os.path.join(this_dir, "rdl_src/importer_alias.rdl"))
+        expected = summarize(rdlc.elaborate("importer_alias"))
+
+        rdlc = RDLCompiler()
+        AliasImporter(rdlc).import_file("asdf")
+        imported = summarize(rdlc.elaborate("importer_alias"))
+
+        self.assertEqual(imported, expected)
+        self.assertEqual(imported[0][3], ["alias_set", "alias_clear"])
+        self.assertEqual(imported[2][2], "primary")
+
+    def test_importer_alias_primary_not_in_parent(self):
+        rdlc = RDLCompiler()
+        i = AliasWrongParentImporter(rdlc)
+        with self.assertRaisesRegex(ValueError, "Primary register of alias 'alias_reg' must be added to the same parent first"):
+            i.import_file("asdf")

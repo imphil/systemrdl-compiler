@@ -1,0 +1,18 @@
+// Reference for alias registers created by an importer (see test_importer.py)
+addrmap importer_alias {
+    reg primary_t {
+        field {sw=rw; hw=r;} a[7:0] = 0;
+        field {sw=rw; hw=r;} b[15:8] = 0;
+    };
+    reg set_t {
+        field {sw=w; hw=r; woset;} a[7:0] = 0;
+        field {sw=w; hw=r; woset;} b[15:8] = 0;
+    };
+    reg clear_t {
+        field {sw=w; hw=r; woclr;} a[7:0] = 0;
+    };
+
+    primary_t primary @ 0x0;
+    alias primary set_t alias_set @ 0x8;
+    alias primary clear_t alias_clear @ 0x10;
+};
