@@ -1,8 +1,10 @@
 import unittest
 import os
 
-from systemrdl import RDLCompiler, FieldNode, AddressableNode
+from systemrdl import RDLCompiler, RDLCompileError, FieldNode, AddressableNode, RegNode
 from systemrdl.importer import RDLImporter
+
+from unittest_utils import TestPrinter
 
 #-------------------------------------------------------------------------------
 class MyImporter(RDLImporter):
@@ -127,6 +129,52 @@ class TypeTestImporter(RDLImporter):
         self.assign_property(reg, "udp_longint_array", [])
 
 #-------------------------------------------------------------------------------
+class Msb0Importer(RDLImporter):
+    """
+    Builds the same design as rdl_src/importer_msb0.rdl using msb0 fields.
+    Field tuples are (name, low bit, width)
+    """
+    REGS = [
+        ("r_ordered", 0x0, [("f1", 0, 8), ("f2", 8, 16), ("f3", 24, 8)]),
+        ("r_unordered", 0x4, [("f3", 24, 8), ("f1", 0, 8), ("f2", 8, 16)]),
+        ("r_single_bits", 0x8, [("f1", 0, 1), ("f2", 4, 1), ("f3", 31, 1)]),
+        ("r_mixed_widths", 0xC, [("f1", 2, 4), ("f2", 16, 1)]),
+    ]
+
+    def import_file(self, path: str) -> None:
+        super().import_file(path)
+
+        top = self.create_addrmap_definition("importer_msb0")
+        self.assign_property(top, "msb0", True)
+        self.register_root_component(top)
+
+        for reg_name, offset, fields in self.REGS:
+            reg = self.instantiate_reg(self.create_reg_definition(), reg_name, offset)
+            for name, low, width in fields:
+                fld = self.instantiate_field(
+                    self.create_field_definition(), name, low, width, msb0=True
+                )
+                self.add_child(reg, fld)
+            self.add_child(top, reg)
+
+
+class MixedBitOrderImporter(RDLImporter):
+    def import_file(self, path: str) -> None:
+        super().import_file(path)
+
+        top = self.create_addrmap_definition("top")
+        self.register_root_component(top)
+
+        reg = self.instantiate_reg(self.create_reg_definition(), "myreg", 0)
+        self.add_child(reg, self.instantiate_field(
+            self.create_field_definition(), "f_msb0", 0, 8, msb0=True
+        ))
+        self.add_child(reg, self.instantiate_field(
+            self.create_field_definition(), "f_lsb0", 8, 8
+        ))
+        self.add_child(top, reg)
+
+#-------------------------------------------------------------------------------
 
 class TestImporter(unittest.TestCase):
     def test_importer(self):
@@ -206,3 +254,55 @@ class TestImporter(unittest.TestCase):
         self.assertListEqual(reg.get_property("udp_boolean_array"), [])
         self.assertListEqual(reg.get_property("udp_longint_array"), [])
         self.assertIsNone(reg.get_scope_path())
+
+
+    def test_importer_msb0_fields(self):
+        def summarize(root):
+            nodes = []
+            for node in root.descendants():
+                if isinstance(node, RegNode):
+                    attr = (node.raw_absolute_address, node.is_msb0_order)
+                elif isinstance(node, FieldNode):
+                    attr = (node.msb, node.lsb, node.low, node.high, node.width)
+                else:
+                    attr = None
+                nodes.append((node.get_path(), type(node).__name__, attr))
+            return nodes
+
+        this_dir = os.path.dirname(os.path.realpath(__file__))
+        rdlc = RDLCompiler()
+        rdlc.compile_file(os.path.join(this_dir, "rdl_src/importer_msb0.rdl"))
+        expected = summarize(rdlc.elaborate("importer_msb0"))
+
+        rdlc = RDLCompiler()
+        i = Msb0Importer(rdlc)
+        i.import_file("asdf")
+        imported = summarize(rdlc.elaborate("importer_msb0"))
+
+        self.assertEqual(imported, expected)
+
+        # Spot-check that the fields really are [low:high], sorted by low bit
+        self.assertIn(
+            ("importer_msb0.r_unordered.f1", "FieldNode", (0, 7, 0, 7, 8)),
+            imported
+        )
+        self.assertEqual(
+            [path for path, _, _ in imported if path.startswith("importer_msb0.r_unordered.")],
+            ["importer_msb0.r_unordered.f1", "importer_msb0.r_unordered.f2", "importer_msb0.r_unordered.f3"]
+        )
+        self.assertIn(
+            ("importer_msb0.r_ordered", "RegNode", (0x0, True)),
+            imported
+        )
+
+    def test_importer_mixed_bit_order_error(self):
+        rdlc = RDLCompiler(message_printer=TestPrinter())
+        i = MixedBitOrderImporter(rdlc)
+        i.import_file("asdf")
+        with self.assertLogs() as cm:
+            with self.assertRaises(RDLCompileError):
+                rdlc.elaborate()
+        self.assertTrue(any(
+            "Both the [low:high] (field 'f_msb0') and [high:low] (field 'f_lsb0')" in r.getMessage()
+            for r in cm.records
+        ))

@@ -1,0 +1,27 @@
+// Reference for msb0 fields created by an importer (see test_importer.py)
+addrmap importer_msb0 {
+    msb0;
+
+    reg {
+        field {} f1[0:7];
+        field {} f2[8:23];
+        field {} f3[24:31];
+    } r_ordered @ 0x0;
+
+    reg {
+        field {} f3[24:31];
+        field {} f1[0:7];
+        field {} f2[8:23];
+    } r_unordered @ 0x4;
+
+    reg {
+        field {} f1[0:0];
+        field {} f2[4:4];
+        field {} f3[31:31];
+    } r_single_bits @ 0x8;
+
+    reg {
+        field {} f1[2:5];
+        field {} f2[16:16];
+    } r_mixed_widths @ 0xC;
+};
