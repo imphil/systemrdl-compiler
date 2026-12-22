@@ -1220,14 +1220,26 @@ class VectorNode(Node):
     @property
     def msb(self) -> int:
         """
-        Bit position of most significant bit
+        Bit index of the most significant bit
+
+        For a field, bit indexes are numbered according to the bit ordering of
+        the parent register (see :attr:`RegNode.is_msb0_order`). In an msb0
+        register, index 0 is the most significant bit of the register.
+        Use :attr:`FieldNode.bit_offset` to get the field's position within
+        the register value.
         """
         return self.inst.msb
 
     @property
     def lsb(self) -> int:
         """
-        Bit position of least significant bit
+        Bit index of the least significant bit
+
+        For a field, bit indexes are numbered according to the bit ordering of
+        the parent register (see :attr:`RegNode.is_msb0_order`). In an msb0
+        register, index 0 is the most significant bit of the register.
+        Use :attr:`FieldNode.bit_offset` to get the field's position within
+        the register value.
         """
         return self.inst.lsb
 
@@ -1235,6 +1247,9 @@ class VectorNode(Node):
     def high(self) -> int:
         """
         High index of bit range
+
+        For a field, this is a bit index as described in :attr:`msb`, not a
+        position within the register value.
         """
         return max(self.inst.msb, self.inst.lsb)
 
@@ -1242,6 +1257,9 @@ class VectorNode(Node):
     def low(self) -> int:
         """
         Low index of bit range
+
+        For a field, this is a bit index as described in :attr:`msb`, not a
+        position within the register value.
         """
         return min(self.inst.msb, self.inst.lsb)
 
@@ -1762,6 +1780,32 @@ class FieldNode(VectorNode):
             suffix = f"_w{self.width}"
 
         return name + suffix
+
+    @property
+    def bit_offset(self) -> int:
+        """
+        Position of the field's least significant bit within the register value,
+        counted from the register's least significant bit.
+
+        The field occupies the bits with weights ``2**bit_offset`` to
+        ``2**(bit_offset + width - 1)`` of the register value, and its value is
+        placed there without reordering. For example, the field's mask within
+        the register is ``((1 << width) - 1) << bit_offset``.
+
+        In an lsb0 register, this is identical to :attr:`~VectorNode.low`.
+
+        In an msb0 register, bit index ``regwidth-1`` is the least significant
+        bit of the register (9.2-c, 17.3.1) and the left index of a
+        ``[low:high]`` range is the field's most significant bit (10.7-b-4).
+        The field therefore occupies the same bits as an lsb0 field
+        ``[regwidth-1-low : regwidth-1-high]``, and this property returns
+        ``regwidth-1-high``.
+
+        .. versionadded:: 1.34
+        """
+        if self.parent.is_msb0_order:
+            return self.parent.get_property('regwidth') - 1 - self.high
+        return self.low
 
     @property
     def is_virtual(self) -> bool:
