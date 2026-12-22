@@ -153,15 +153,28 @@ class RDLImporter:
         comp_inst.inst_src_ref = src_ref or self.default_src_ref
         return comp_inst
 
-    def instantiate_field(self, comp_def: comp.Field, inst_name: str, bit_offset: int, bit_width: int, src_ref: Optional[SourceRefBase] = None) -> comp.Field:
+    def instantiate_field(self, comp_def: comp.Field, inst_name: str, bit_offset: int, bit_width: int, src_ref: Optional[SourceRefBase] = None, msb0: bool = False) -> comp.Field:
         """
         Parameters
         ----------
         comp_def: :class:`comp.Field`
         inst_name: str
         bit_offset: int
+            Lowest bit index of the field.
         bit_width: int
         src_ref: :class:`~SourceRefBase`
+        msb0: bool
+            If False (the default), the field is instantiated as if its bit
+            range was written as ``[high:low]`` (lsb0 bit ordering). If True,
+            the field is instantiated as if its bit range was written as
+            ``[low:high]`` (msb0 bit ordering). As with SystemRDL source, a
+            register cannot contain fields of both forms (10.7.1-a), and any
+            ``[low:high]`` field implies msb0 bit ordering for its register.
+            Single-bit fields are the same in either form and do not imply
+            a bit ordering. A register that contains only single-bit fields
+            follows the ``msb0`` property of its enclosing addrmap.
+
+            .. versionadded:: 1.34
 
         Returns
         -------
@@ -170,8 +183,13 @@ class RDLImporter:
         """
         assert isinstance(comp_def, comp.Field)
         comp_inst = self._instantiate(comp_def, inst_name, src_ref)
-        comp_inst.lsb = bit_offset
-        comp_inst.msb = bit_offset + bit_width - 1
+        high = bit_offset + bit_width - 1
+        if msb0:
+            comp_inst.msb = bit_offset
+            comp_inst.lsb = high
+        else:
+            comp_inst.lsb = bit_offset
+            comp_inst.msb = high
         comp_inst.width = bit_width
         return comp_inst
 
