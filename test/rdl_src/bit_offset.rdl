@@ -1,0 +1,52 @@
+// Examples from SystemRDL 2.0 17.3.1 (with explicit sw access), plus extra
+// cases for FieldNode.bit_offset
+
+// 17.3.1 Example 1: msb0 implied by explicit [low:high] indices
+addrmap example_17_3_1_ex1 {
+    reg {
+        field {sw=rw;} f1[12:19] = 8'b10010110;
+        field {sw=rw;} f2[4] = 4'b1010; // bits 8 to 11
+    } reg1;
+};
+
+// 17.3.1 Example 2: lsb0
+addrmap example_17_3_1_ex2 {
+    lsb0;
+    reg {
+        field {sw=rw;} f1[8] = 8'b10010110; // bits 7 to 0
+        field {sw=rw;} f2[4] = 4'b1010; // bits 11 to 8
+    } reg1;
+};
+
+// 17.3.1 Example 3: msb0 keyword
+addrmap example_17_3_1_ex3 {
+    msb0;
+    reg {
+        field {sw=rw;} f1[8] = 8'b10010110; // bits 24 to 31
+        field {sw=rw;} f2[4] = 4'b1010; // bits 20 to 23
+    } reg1;
+};
+
+addrmap msb0_64bit {
+    msb0;
+    reg {
+        regwidth = 64;
+        field {sw=rw;} a[0:0] = 1;
+        field {sw=rw;} b[1:7] = 7'h41;
+        field {sw=rw;} c[32:47] = 16'h8001;
+        field {sw=rw;} d[63:63] = 1;
+    } wide;
+
+    // Only single-bit fields: bit ordering comes from the addrmap
+    reg {
+        field {sw=rw;} a[0:0] = 1;
+        field {sw=rw;} b[31:31] = 0;
+    } single_bits;
+};
+
+addrmap lsb0_single_bits {
+    reg {
+        field {sw=rw;} a[0:0] = 1;
+        field {sw=rw;} b[31:31] = 0;
+    } single_bits;
+};

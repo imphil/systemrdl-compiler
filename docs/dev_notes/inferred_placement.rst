@@ -34,6 +34,21 @@ If in msb0 mode:
 Who defines regwidth?
     Default is 32
 
+Bit indexes vs. bit positions
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``FieldNode.msb``, ``lsb``, ``high`` and ``low`` are bit indexes as written in
+the register's bit ordering. In msb0 mode, index ``regwidth-1`` is the least
+significant bit of the register (9.2-c, 17.3.1), and the left index of
+``[low:high]`` is the field's most significant bit (10.7-b-4). An msb0 field
+``[low:high]`` therefore occupies the same bits of the register value as the
+lsb0 field ``[regwidth-1-low : regwidth-1-high]``; no bits are reordered.
+
+``FieldNode.bit_offset`` is the field's position within the register value
+(``regwidth-1-high`` in msb0 mode, ``low`` in lsb0 mode). Anything that
+computes masks, shifts or bus bit slices should use ``bit_offset`` and
+``width``, and use the bit indexes only to display bit ranges.
+
 
 
 Address Placement
